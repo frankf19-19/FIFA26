@@ -46,13 +46,17 @@ try {
   }
 } catch (e) { console.log("種子讀取失敗:", e.message); }
 
-const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "https://frankf19-19.github.io/FIFA26/" });
+/* v17:jsdom 的 localStorage 預設上限 5MB。帳本在 11/29 長過 5MB → 載入帳本的 setItem 靜默失敗 → 網頁從空帳本重建 → 歷史被洗掉。
+   這裡把上限拉到 200MB,並在載入後核對筆數,對不上就本輪不跑。 */
+const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "https://frankf19-19.github.io/FIFA26/", storageQuota: 200000000 });
 const w = dom.window;
 w.fetch = (u, o) => fetch(u, o);
 w.scrollTo = () => {}; w.scrollBy = () => {}; w.alert = () => {}; w.confirm = () => false;
 // 還原上次的學習狀態(帳本、評級校準、攻防乘數、市場權重)→ 學習參數與上次一致、可累積
 try {
   w.localStorage.setItem("euroSC", JSON.stringify(state.sc || {}));
+  const back = Object.keys(JSON.parse(w.localStorage.getItem("euroSC") || "{}")).length;
+  if (back !== PREV_N) { console.log(`帳本載入不完整(${PREV_N} → ${back}),本輪不寫入`); process.exit(0); }
   for (const k of ["euroADJ", "euroAD", "euroMKTW", "euroADv2", "euroLGD", "euroDYN"]) if (state.params && state.params[k] != null) w.localStorage.setItem(k, state.params[k]);
 } catch (e) {}
 
