@@ -26,7 +26,14 @@ const { JSDOM } = require("jsdom");
 const OUT = "cloud-pred.json";
 const html = fs.readFileSync("index.html", "utf8");
 let state = { updated: "", sc: {}, params: {} };
-try { state = JSON.parse(fs.readFileSync(OUT, "utf8")) || state; } catch (e) {}
+/* v16 安全閘:帳本檔存在卻讀不出來時「絕對不能」從空帳本重來 —— 2026-11-29 就是這樣把 2,175 筆歷史洗成 1 筆。
+   讀取失敗 → 直接結束、不寫檔,下一輪再試(工作流程會重新 pull)。 */
+if (fs.existsSync(OUT)) {
+  try { state = JSON.parse(fs.readFileSync(OUT, "utf8")) || state; }
+  catch (e) { console.log("帳本讀取失敗,為保護歷史資料本輪不寫入:", e.message); process.exit(0); }
+  if (!state || typeof state.sc !== "object") { console.log("帳本格式異常,本輪不寫入"); process.exit(0); }
+}
+const PREV_N = Object.keys(state.sc || {}).length;
 /* 種子:第一次啟用雲端時,把電腦上匯出的學習資料(seed-ledger.json)接過來,學習不用從零開始;只接一次 */
 try {
   if (!state.seeded && fs.existsSync("seed-ledger.json")) {
@@ -271,6 +278,8 @@ const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, "");
     console.log("ESPN CORS:", "主站", a ? "✔" : "✖", "備站", b ? "✔" : "✖");
   } catch (e) {}
   const out = { updated: new Date().toISOString(), n: Object.keys(sc).length, graded: graded.length, hit, sc, byKey, params, seeded: state.seeded || 0, ...(feed?{feed}:{}), ...(espnCors?{espnCors}:{}) };
+  // v16 安全閘:帳本筆數只會增加;若比讀入時少了一成以上,視為異常、不寫入
+  if (PREV_N > 100 && out.n < PREV_N * 0.9) { console.log(`帳本筆數異常(${PREV_N} → ${out.n}),本輪不寫入`); process.exit(0); }
   fs.writeFileSync(OUT, JSON.stringify(out));
   // v15:網頁用的精簡版 —— 拿掉網頁用不到的研究紀錄(factors 先發名單/xG 細節、shadow 候選),
   //      完整版 cloud-pred.json 照舊保留給回測/稽核。網頁下載量與手機 localStorage 佔用都大幅下降。
